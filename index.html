@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Frame Buffer Viewer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #1a1a1a;
+            color: #e5e5e5;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        .canvas-container {
+            background-image: 
+                linear-gradient(45deg, #262626 25%, transparent 25%), 
+                linear-gradient(-45deg, #262626 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #262626 75%), 
+                linear-gradient(-45deg, transparent 75%, #262626 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+        /* Custom Scrollbar for Textarea */
+        textarea::-webkit-scrollbar {
+            width: 8px;
+        }
+        textarea::-webkit-scrollbar-track {
+            background: #262626; 
+        }
+        textarea::-webkit-scrollbar-thumb {
+            background: #404040; 
+            border-radius: 4px;
+        }
+        textarea::-webkit-scrollbar-thumb:hover {
+            background: #555; 
+        }
+    </style>
+</head>
+<body class="min-h-screen p-6 flex flex-col items-center">
+
+    <div class="w-full max-w-4xl bg-neutral-800 rounded-xl shadow-2xl border border-neutral-700 p-6 mb-6">
+        <h1 class="text-2xl font-bold mb-2 text-blue-400">Raw Frame Buffer Viewer</h1>
+        <p class="text-neutral-400 text-sm mb-6">Upload a raw binary memory dump or paste hex data from your custom OS to visualize pixels.</p>
+
+        <!-- Controls Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+            
+            <!-- Resolution Settings -->
+            <div class="bg-neutral-900 p-4 rounded-lg border border-neutral-700">
+                <h3 class="text-sm font-semibold text-neutral-300 uppercase tracking-wider mb-3">1. Resolution</h3>
+                <div class="space-y-3">
+                    <div>
+                        <label class="block text-xs text-neutral-500 mb-1">Width (px)</label>
+                        <input type="number" id="width" value="640" class="w-full bg-neutral-800 border border-neutral-600 rounded px-3 py-2 text-white focus:outline-none focus:border-blue-500 transition">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-neutral-500 mb-1">Height (px)</label>
+                        <input type="number" id="height" value="480" class="w-full bg-neutral-800 border border-neutral-600 rounded px-3 py-2 text-white focus:outline-none focus:border-blue-500 transition">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Format Settings -->
+            <div class="bg-neutral-900 p-4 rounded-lg border border-neutral-700">
+                <h3 class="text-sm font-semibold text-neutral-300 uppercase tracking-wider mb-3">2. Color Format</h3>
+                <div class="space-y-2">
+                    <label class="flex items-center space-x-3 p-2 hover:bg-neutral-800 rounded cursor-pointer">
+                        <input type="radio" name="format" value="rgb565" checked class="text-blue-500 focus:ring-blue-500">
+                        <span class="text-sm">RGB 565 (16-bit)</span>
+                    </label>
+                    <label class="flex items-center space-x-3 p-2 hover:bg-neutral-800 rounded cursor-pointer">
+                        <input type="radio" name="format" value="rgb888" class="text-blue-500 focus:ring-blue-500">
+                        <span class="text-sm">RGB 888 (24-bit)</span>
+                    </label>
+                    <label class="flex items-center space-x-3 p-2 hover:bg-neutral-800 rounded cursor-pointer">
+                        <input type="radio" name="format" value="argb8888" class="text-blue-500 focus:ring-blue-500">
+                        <span class="text-sm">ARGB 8888 (32-bit)</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Advanced / Source -->
+            <div class="bg-neutral-900 p-4 rounded-lg border border-neutral-700 flex flex-col">
+                <div class="mb-4">
+                    <h3 class="text-sm font-semibold text-neutral-300 uppercase tracking-wider mb-3">3. Options</h3>
+                    <label class="flex items-center space-x-2 cursor-pointer">
+                        <input type="checkbox" id="swapRB" class="rounded bg-neutral-700 border-neutral-500 text-blue-500">
+                        <span class="text-sm text-neutral-300">Swap Red/Blue (BGR)</span>
+                    </label>
+                </div>
+                
+                <div class="border-t border-neutral-700 pt-4 flex-grow flex flex-col">
+                    <!-- Tabs -->
+                    <div class="flex space-x-4 mb-3">
+                        <button id="tabFile" class="text-xs font-bold uppercase tracking-wider text-blue-400 border-b-2 border-blue-400 pb-1 transition-colors">File</button>
+                        <button id="tabHex" class="text-xs font-bold uppercase tracking-wider text-neutral-500 hover:text-neutral-300 pb-1 border-b-2 border-transparent transition-colors">Hex</button>
+                    </div>
+
+                    <!-- File Input View -->
+                    <div id="viewFile" class="block">
+                        <label class="block w-full bg-blue-600 hover:bg-blue-500 text-white text-center font-bold py-3 px-4 rounded cursor-pointer transition mb-2">
+                            <span>Load Dump File</span>
+                            <input type="file" id="fileInput" class="hidden" accept=".bin,.raw,.dat,.img,*">
+                        </label>
+                        <p id="status" class="text-xs text-center text-neutral-500">No file loaded</p>
+                    </div>
+
+                    <!-- Hex Input View -->
+                    <div id="viewHex" class="hidden flex flex-col h-full">
+                        <textarea id="hexInput" class="w-full h-24 bg-neutral-800 border border-neutral-600 rounded p-2 text-xs font-mono text-neutral-300 focus:outline-none focus:border-blue-500 resize-none mb-2" placeholder="Paste hex string (e.g. FF 00 A1...)"></textarea>
+                        <button id="btnRenderHex" class="w-full bg-neutral-700 hover:bg-neutral-600 text-white text-xs font-bold py-2 rounded transition">Render Hex</button>
+                        <p id="hexStatus" class="text-xs text-center text-neutral-500 mt-1">&nbsp;</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Canvas Display -->
+    <div class="w-full max-w-4xl flex justify-center overflow-auto bg-neutral-900 p-4 rounded-xl border border-neutral-700">
+        <div class="canvas-container shadow-lg border border-neutral-600">
+            <canvas id="fbCanvas" class="block"></canvas>
+        </div>
+    </div>
+
+    <script>
+        // DOM Elements
+        const fileInput = document.getElementById('fileInput');
+        const widthInput = document.getElementById('width');
+        const heightInput = document.getElementById('height');
+        const swapRBInput = document.getElementById('swapRB');
+        const statusText = document.getElementById('status');
+        const canvas = document.getElementById('fbCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Tab Elements
+        const tabFile = document.getElementById('tabFile');
+        const tabHex = document.getElementById('tabHex');
+        const viewFile = document.getElementById('viewFile');
+        const viewHex = document.getElementById('viewHex');
+        const hexInput = document.getElementById('hexInput');
+        const btnRenderHex = document.getElementById('btnRenderHex');
+        const hexStatus = document.getElementById('hexStatus');
+
+        let currentBuffer = null;
+
+        // --- Event Listeners ---
+
+        // Tabs
+        tabFile.addEventListener('click', () => switchTab('file'));
+        tabHex.addEventListener('click', () => switchTab('hex'));
+
+        // Controls
+        fileInput.addEventListener('change', handleFile);
+        widthInput.addEventListener('change', () => render(currentBuffer));
+        heightInput.addEventListener('change', () => render(currentBuffer));
+        swapRBInput.addEventListener('change', () => render(currentBuffer));
+        document.querySelectorAll('input[name="format"]').forEach(radio => {
+            radio.addEventListener('change', () => render(currentBuffer));
+        });
+
+        // Hex Logic
+        btnRenderHex.addEventListener('click', handleHexInput);
+
+
+        // --- Functions ---
+
+        function switchTab(mode) {
+            if (mode === 'file') {
+                viewFile.classList.remove('hidden');
+                viewHex.classList.add('hidden');
+                tabFile.classList.add('text-blue-400', 'border-blue-400');
+                tabFile.classList.remove('text-neutral-500', 'border-transparent');
+                tabHex.classList.remove('text-blue-400', 'border-blue-400');
+                tabHex.classList.add('text-neutral-500', 'border-transparent');
+            } else {
+                viewFile.classList.add('hidden');
+                viewHex.classList.remove('hidden');
+                viewHex.classList.add('flex'); // Ensure flex layout applies
+                tabHex.classList.add('text-blue-400', 'border-blue-400');
+                tabHex.classList.remove('text-neutral-500', 'border-transparent');
+                tabFile.classList.remove('text-blue-400', 'border-blue-400');
+                tabFile.classList.add('text-neutral-500', 'border-transparent');
+            }
+        }
+
+        function handleFile(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            statusText.textContent = "Reading file...";
+            
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                currentBuffer = event.target.result;
+                statusText.textContent = `Loaded: ${file.name} (${(file.size/1024).toFixed(2)} KB)`;
+                render(currentBuffer);
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function handleHexInput() {
+            const rawText = hexInput.value;
+            // Remove spaces, commas, newlines, '0x' prefixes
+            const cleanHex = rawText.replace(/0x/gi, '').replace(/[^0-9A-Fa-f]/g, '');
+
+            if (cleanHex.length === 0) {
+                hexStatus.textContent = "Error: No hex data found.";
+                hexStatus.classList.add('text-red-400');
+                return;
+            }
+
+            if (cleanHex.length % 2 !== 0) {
+                hexStatus.textContent = "Error: Hex string must have even number of characters.";
+                hexStatus.classList.add('text-red-400');
+                return;
+            }
+
+            try {
+                const bufferLength = cleanHex.length / 2;
+                const buffer = new Uint8Array(bufferLength);
+                
+                for (let i = 0; i < cleanHex.length; i += 2) {
+                    buffer[i / 2] = parseInt(cleanHex.substr(i, 2), 16);
+                }
+
+                currentBuffer = buffer.buffer;
+                hexStatus.textContent = `Loaded ${bufferLength} bytes.`;
+                hexStatus.classList.remove('text-red-400');
+                hexStatus.classList.add('text-green-400');
+                
+                render(currentBuffer);
+            } catch (e) {
+                hexStatus.textContent = "Error parsing hex.";
+                hexStatus.classList.add('text-red-400');
+                console.error(e);
+            }
+        }
+
+        function render(buffer) {
+            if (!buffer) return;
+
+            const width = parseInt(widthInput.value) || 640;
+            const height = parseInt(heightInput.value) || 480;
+            const format = document.querySelector('input[name="format"]:checked').value;
+            const swapRB = swapRBInput.checked;
+
+            // Set canvas size
+            canvas.width = width;
+            canvas.height = height;
+
+            // Create ImageData object
+            const imgData = ctx.createImageData(width, height);
+            const data = imgData.data; // This is a flat Uint8ClampedArray [R,G,B,A, R,G,B,A...]
+
+            const dataView = new DataView(buffer);
+            let byteOffset = 0;
+            const bufferLength = buffer.byteLength;
+
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    let r = 0, g = 0, b = 0, a = 255;
+
+                    if (byteOffset >= bufferLength) {
+                        // Out of bounds
+                        break;
+                    }
+
+                    if (format === 'rgb565') {
+                        // 16-bit: 5 bits Red, 6 bits Green, 5 bits Blue
+                        // Check if we have enough bytes left
+                        if (byteOffset + 2 > bufferLength) break;
+                        
+                        const pixel = dataView.getUint16(byteOffset, true); // true for Little Endian
+                        byteOffset += 2;
+
+                        // Extract components
+                        const r5 = (pixel >> 11) & 0x1F;
+                        const g6 = (pixel >> 5) & 0x3F;
+                        const b5 = pixel & 0x1F;
+
+                        // Scale to 8-bit (0-255)
+                        r = Math.floor((r5 * 255) / 31);
+                        g = Math.floor((g6 * 255) / 63);
+                        b = Math.floor((b5 * 255) / 31);
+
+                    } else if (format === 'rgb888') {
+                        // 24-bit: 3 bytes
+                        if (byteOffset + 3 > bufferLength) break;
+
+                        const v1 = dataView.getUint8(byteOffset);
+                        const v2 = dataView.getUint8(byteOffset + 1);
+                        const v3 = dataView.getUint8(byteOffset + 2);
+                        byteOffset += 3;
+
+                        r = v1;
+                        g = v2;
+                        b = v3;
+
+                    } else if (format === 'argb8888') {
+                        // 32-bit: 4 bytes
+                        if (byteOffset + 4 > bufferLength) break;
+
+                        const b0 = dataView.getUint8(byteOffset);
+                        const b1 = dataView.getUint8(byteOffset + 1);
+                        const b2 = dataView.getUint8(byteOffset + 2);
+                        const b3 = dataView.getUint8(byteOffset + 3); 
+                        byteOffset += 4;
+
+                        // Common Layout: B G R A
+                        b = b0;
+                        g = b1;
+                        r = b2;
+                        a = 255; 
+                    }
+
+                    // Handle Swapping Red and Blue
+                    if (swapRB) {
+                        const temp = r;
+                        r = b;
+                        b = temp;
+                    }
+
+                    // Write to Canvas ImageData
+                    const index = (y * width + x) * 4;
+                    data[index] = r;
+                    data[index + 1] = g;
+                    data[index + 2] = b;
+                    data[index + 3] = a;
+                }
+            }
+
+            ctx.putImageData(imgData, 0, 0);
+        }
+    </script>
+</body>
+</html>
